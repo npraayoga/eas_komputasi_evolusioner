@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OptiRute — Sistem Optimasi Rute Distribusi Barang</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="nav-brand">🗺 OptiRute</div>
+  <div class="nav-links">
+    <a href="/" class="active">Optimasi Rute</a>
+    <a href="/compare">Perbandingan Algoritma</a>
+  </div>
+</nav>
+
+<main class="container">
+
+  <div class="hero">
+    <h1>Optimasi Rute Distribusi Barang</h1>
+    <p>Temukan rute kunjungan terpendek menggunakan algoritma komputasi evolusioner.<br>
+       Studi kasus: minimarket di Surabaya.</p>
+    <button class="btn-demo" onclick="runDemo()">
+      ⚡ Demo Cepat — Jalankan ACO Sekarang
+    </button>
+  </div>
+
+  <div class="panel-grid">
+
+    <!-- Panel Kiri: Konfigurasi -->
+    <div class="panel" id="panel-config">
+
+      <div class="panel-section">
+        <h3>1. Pilih Algoritma</h3>
+        <div class="algo-grid">
+          <label class="algo-card selected" data-algo="ACO">
+            <input type="radio" name="algorithm" value="ACO" checked>
+            <span class="algo-icon">🐜</span>
+            <span class="algo-name">ACO</span>
+            <span class="algo-tag best">Terbaik</span>
+          </label>
+          <label class="algo-card" data-algo="GA">
+            <input type="radio" name="algorithm" value="GA">
+            <span class="algo-icon">🧬</span>
+            <span class="algo-name">GA</span>
+          </label>
+          <label class="algo-card" data-algo="PSO">
+            <input type="radio" name="algorithm" value="PSO">
+            <span class="algo-icon">🌊</span>
+            <span class="algo-name">PSO</span>
+          </label>
+          <label class="algo-card" data-algo="ES">
+            <input type="radio" name="algorithm" value="ES">
+            <span class="algo-icon">🔬</span>
+            <span class="algo-name">ES</span>
+          </label>
+          <label class="algo-card" data-algo="GP">
+            <input type="radio" name="algorithm" value="GP">
+            <span class="algo-icon">🌳</span>
+            <span class="algo-name">GP</span>
+          </label>
+          <label class="algo-card" data-algo="BCO">
+            <input type="radio" name="algorithm" value="BCO">
+            <span class="algo-icon">🐝</span>
+            <span class="algo-name">BCO</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h3>2. Pilih Titik Lokasi</h3>
+        <div class="mode-tabs">
+          <button class="mode-tab active" onclick="setMode('surabaya')">📍 Data Surabaya</button>
+          <button class="mode-tab" onclick="setMode('custom')">✏️ Input Manual</button>
+        </div>
+
+        <!-- Mode Surabaya -->
+        <div id="mode-surabaya">
+          <div class="select-controls">
+            <button class="btn-sm" onclick="selectAll()">Pilih Semua</button>
+            <button class="btn-sm" onclick="selectNone()">Bersihkan</button>
+            <span class="select-count" id="select-count">0 titik dipilih</span>
+          </div>
+          <div class="location-list" id="location-list">
+            <!-- Diisi oleh JS -->
+          </div>
+        </div>
+
+        <!-- Mode Custom -->
+        <div id="mode-custom" style="display:none">
+          <p class="hint">Klik pada peta untuk menambahkan titik, atau isi koordinat manual.</p>
+          <div id="custom-points-list"></div>
+          <button class="btn-sm" onclick="addCustomPoint()">+ Tambah Titik</button>
+        </div>
+      </div>
+
+      <button class="btn-run" id="btn-run" onclick="runOptimization()">
+        🚀 Jalankan Optimasi
+      </button>
+
+    </div>
+
+    <!-- Panel Kanan: Peta Preview -->
+    <div class="panel" id="panel-map">
+      <h3>Peta Titik Lokasi</h3>
+      <div id="map-preview"></div>
+      <p class="map-hint">Titik yang dipilih akan ditandai dengan warna biru.</p>
+    </div>
+
+  </div>
+
+  <!-- Loading overlay -->
+  <div id="loading" style="display:none">
+    <div class="loading-box">
+      <div class="spinner"></div>
+      <p id="loading-text">Menjalankan algoritma...</p>
+    </div>
+  </div>
+
+</main>
+
+<script src="{{ url_for('static', filename='main.js') }}"></script>
+<script>
+  // Inisialisasi data dari server
+  const LOCATIONS_DATA = {{ data | tojson }};
+  initPage(LOCATIONS_DATA);
+</script>
+</body>
+</html>

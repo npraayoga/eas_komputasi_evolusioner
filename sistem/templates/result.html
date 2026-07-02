@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hasil Rute — OptiRute</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="nav-brand">🗺 OptiRute</div>
+  <div class="nav-links">
+    <a href="/">Optimasi Rute</a>
+    <a href="/compare">Perbandingan Algoritma</a>
+  </div>
+</nav>
+
+<main class="container">
+
+  <div class="result-header">
+    <a href="/" class="btn-back">← Kembali</a>
+    <h2>Hasil Optimasi Rute</h2>
+  </div>
+
+  <!-- Metric Cards -->
+  <div class="metrics-row">
+    <div class="metric-card">
+      <div class="metric-icon">🗺</div>
+      <div class="metric-value" id="metric-algo">—</div>
+      <div class="metric-label">Algoritma</div>
+    </div>
+    <div class="metric-card highlight">
+      <div class="metric-icon">📏</div>
+      <div class="metric-value" id="metric-dist">—</div>
+      <div class="metric-label">Total Jarak (km)</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-icon">⏱</div>
+      <div class="metric-value" id="metric-time">—</div>
+      <div class="metric-label">Waktu Komputasi (s)</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-icon">📍</div>
+      <div class="metric-value" id="metric-stops">—</div>
+      <div class="metric-label">Jumlah Titik</div>
+    </div>
+  </div>
+
+  <div class="panel-grid">
+
+    <!-- Peta Rute -->
+    <div class="panel panel-wide">
+      <h3>Peta Rute Terpendek</h3>
+      <div id="map-result"></div>
+    </div>
+
+    <!-- Sidebar: urutan + konvergensi -->
+    <div class="panel">
+      <h3>Urutan Kunjungan</h3>
+      <ol class="stop-list" id="stop-list"></ol>
+
+      <h3 style="margin-top:1.5rem">Kurva Konvergensi</h3>
+      <canvas id="chart-convergence" height="160"></canvas>
+      <p class="hint" style="margin-top:6px">Penurunan menunjukkan algoritma menemukan rute yang semakin baik.</p>
+    </div>
+
+  </div>
+
+</main>
+
+<script>
+// Ambil hasil dari sessionStorage (dikirim oleh main.js setelah run)
+const resultData = JSON.parse(sessionStorage.getItem('optirute_result') || 'null');
+
+if (!resultData) {
+  document.querySelector('main').innerHTML =
+    '<div style="padding:3rem;text-align:center"><h3>Tidak ada hasil. <a href="/">Kembali ke beranda</a></h3></div>';
+} else {
+  renderResult(resultData);
+}
+
+function renderResult(data) {
+  // Metrics
+  document.getElementById('metric-algo').textContent  = data.algorithm;
+  document.getElementById('metric-dist').textContent  = data.total_km.toFixed(2);
+  document.getElementById('metric-time').textContent  = data.elapsed_sec.toFixed(3);
+  document.getElementById('metric-stops').textContent = data.locations.length;
+
+  // Peta
+  const center = [data.locations[0].lat, data.locations[0].lng];
+  const map    = L.map('map-result').setView(center, 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors'
+  }).addTo(map);
+
+  // Gambar rute
+  const tourCoords = data.tour.map(i => [data.locations[i].lat, data.locations[i].lng]);
+  tourCoords.push(tourCoords[0]); // tutup loop
+  L.polyline(tourCoords, { color: '#1a6fa8', weight: 3, opacity: 0.8 }).addTo(map);
+
+  // Marker per titik
+  data.tour.forEach((locIdx, order) => {
+    const loc  = data.locations[locIdx];
+    const icon = L.divIcon({
+      html: `<div class="map-marker">${order + 1}</div>`,
+      className: '', iconSize: [28, 28], iconAnchor: [14, 14]
+    });
+    L.marker([loc.lat, loc.lng], { icon })
+      .addTo(map)
+      .bindPopup(`<b>${order + 1}. ${loc.name}</b><br>${loc.type || ''}`);
+  });
+
+  // Stop list
+  const stopList = document.getElementById('stop-list');
+  data.tour.forEach((locIdx, order) => {
+    const loc = data.locations[locIdx];
+    const li  = document.createElement('li');
+    li.className = 'stop-item';
+    li.innerHTML = `<span class="stop-num">${order + 1}</span> ${loc.name}`;
+    stopList.appendChild(li);
+  });
+  // Tutup ke titik awal
+  const liEnd = document.createElement('li');
+  liEnd.className = 'stop-item stop-return';
+  liEnd.innerHTML = `<span class="stop-num">↩</span> Kembali ke ${data.locations[data.tour[0]].name}`;
+  stopList.appendChild(liEnd);
+
+  // Grafik konvergensi
+  const ctx  = document.getElementById('chart-convergence').getContext('2d');
+  const hist = data.history;
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: hist.map((_, i) => i + 1),
+      datasets: [{
+        label: 'Best Tour Length (km)',
+        data:  hist,
+        borderColor: '#1a6fa8',
+        backgroundColor: 'rgba(26,111,168,0.08)',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.3,
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { title: { display: true, text: 'Iterasi' } },
+        y: { title: { display: true, text: 'Jarak (km)' } }
+      }
+    }
+  });
+}
+</script>
+
+<style>
+.map-marker {
+  background: #1a6fa8; color: white; border-radius: 50%;
+  width: 28px; height: 28px; display: flex; align-items: center;
+  justify-content: center; font-size: 11px; font-weight: 600;
+  border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+}
+</style>
+</body>
+</html>

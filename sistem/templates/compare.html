@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Perbandingan Algoritma — OptiRute</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="nav-brand">🗺 OptiRute</div>
+  <div class="nav-links">
+    <a href="/">Optimasi Rute</a>
+    <a href="/compare" class="active">Perbandingan Algoritma</a>
+  </div>
+</nav>
+
+<main class="container">
+
+  <div class="hero" style="padding:2rem 0 1rem">
+    <h2>Perbandingan Kinerja 6 Algoritma Evolusioner</h2>
+    <p>Hasil eksperimen 30 run independen pada benchmark TSPLIB (eil51, berlin52, kroA100).</p>
+  </div>
+
+  <div id="no-data" style="display:none" class="alert-box">
+    ⚠ Data hasil eksperimen belum tersedia. Jalankan notebook 02–06 terlebih dahulu,
+    lalu pastikan folder <code>output/</code> berisi file <code>results_*.json</code>.
+  </div>
+
+  <!-- Instance selector -->
+  <div class="instance-tabs" id="instance-tabs">
+    <button class="inst-tab active" onclick="setInstance('eil51')">eil51 (51 kota)</button>
+    <button class="inst-tab" onclick="setInstance('berlin52')">berlin52 (52 kota)</button>
+    <button class="inst-tab" onclick="setInstance('kroA100')">kroA100 (100 kota)</button>
+  </div>
+
+  <!-- Tabel ranking -->
+  <div class="panel" style="margin-bottom:1.5rem">
+    <h3>Ranking Performa — <span id="inst-label">eil51</span></h3>
+    <div class="table-wrap">
+      <table class="ranking-table" id="ranking-table">
+        <thead>
+          <tr>
+            <th>Rank</th><th>Algoritma</th><th>Best</th>
+            <th>Mean</th><th>Std</th><th>Gap (%)</th><th>Waktu (s)</th>
+          </tr>
+        </thead>
+        <tbody id="ranking-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel-grid three-col">
+
+    <!-- Bar chart gap -->
+    <div class="panel">
+      <h3>Gap terhadap Optimum (%)</h3>
+      <canvas id="chart-gap" height="220"></canvas>
+      <p class="hint">Semakin kecil = semakin mendekati solusi optimal.</p>
+    </div>
+
+    <!-- Bar chart waktu -->
+    <div class="panel">
+      <h3>Efisiensi Waktu (s/run)</h3>
+      <canvas id="chart-time" height="220"></canvas>
+      <p class="hint">Rata-rata waktu komputasi per run.</p>
+    </div>
+
+    <!-- Boxplot std -->
+    <div class="panel">
+      <h3>Konsistensi (Std)</h3>
+      <canvas id="chart-std" height="220"></canvas>
+      <p class="hint">Std dari 30 run. Lebih kecil = lebih konsisten.</p>
+    </div>
+
+  </div>
+
+  <!-- Kurva konvergensi -->
+  <div class="panel">
+    <h3>Kurva Konvergensi — Semua Algoritma</h3>
+    <canvas id="chart-conv" height="120"></canvas>
+    <p class="hint">Rata-rata best-so-far per iterasi. Turun lebih cepat = konvergensi lebih baik.</p>
+  </div>
+
+  <!-- Rekomendasi -->
+  <div class="panel recommendation-panel" id="recommendation-panel">
+    <h3>🏆 Rekomendasi Algoritma Terbaik</h3>
+    <div id="recommendation-text">Memuat data...</div>
+  </div>
+
+</main>
+
+<script>
+const COLORS = {
+  ACO: '#1a6fa8', BCO: '#d44a3a', GA: '#9b59b6',
+  PSO: '#e67e22', ES: '#27ae60', GP: '#c0392b',
+};
+const KNOWN_OPTIMA = { eil51: 426, berlin52: 7542, kroA100: 21282 };
+
+let allData   = {};
+let currentInst = 'eil51';
+let charts    = {};
+
+async function loadData() {
+  try {
+    const res  = await fetch('/api/compare');
+    allData    = await res.json();
+    const hasData = Object.values(allData).some(v => v !== null);
+    if (!hasData) {
+      document.getElementById('no-data').style.display = 'block';
+      return;
+    }
+    renderAll();
+  } catch(e) {
+    document.getElementById('no-data').style.display = 'block';
+  }
+}
+
+function setInstance(inst) {
+  currentInst = inst;
+  document.querySelectorAll('.inst-tab').forEach(t => t.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById('inst-label').textContent = inst;
+  renderAll();
+}
+
+function renderAll() {
+  const inst   = currentInst;
+  const algos  = Object.keys(allData).filter(a => allData[a] && allData[a][inst]);
+  const data   = algos.map(a => allData[a][inst]);
+
+  renderTable(algos, data, inst);
+  renderBarChart('chart-gap',  algos, data.map(d => d.gap),       'Gap (%)',        algos.map(a => COLORS[a]));
+  renderBarChart('chart-time', algos, data.map(d => d.mean_time), 'Waktu (s)',      algos.map(a => COLORS[a]));
+  renderBarChart('chart-std',  algos, data.map(d => d.std),       'Std',            algos.map(a => COLORS[a]));
+  renderConvergence(algos, inst);
+  renderRecommendation(algos, data, inst);
+}
+
+function renderTable(algos, data, inst) {
+  const sorted = algos.map((a, i) => ({ a, d: data[i] }))
+                       .sort((x, y) => x.d.gap - y.d.gap);
+  const body   = document.getElementById('ranking-body');
+  const opt    = KNOWN_OPTIMA[inst];
+  body.innerHTML = sorted.map((row, idx) => {
+    const bg = idx === 0 ? 'style="background:rgba(26,111,168,0.08)"' : '';
+    return `<tr ${bg}>
+      <td><b>${idx + 1}${idx === 0 ? ' 🏆' : ''}</b></td>
+      <td><span style="color:${COLORS[row.a]};font-weight:600">${row.a}</span></td>
+      <td>${row.d.best !== null && row.d.best < 1e9 ? row.d.best.toFixed(1) : 'FAIL'}</td>
+      <td>${row.d.mean !== null && row.d.mean < 1e9 ? row.d.mean.toFixed(1) : 'FAIL'}</td>
+      <td>${row.d.std.toFixed(1)}</td>
+      <td>${row.d.gap.toFixed(2)}%</td>
+      <td>${row.d.mean_time.toFixed(2)}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderBarChart(canvasId, algos, values, label, colors) {
+  if (charts[canvasId]) { charts[canvasId].destroy(); }
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  charts[canvasId] = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels:   algos,
+      datasets: [{ label, data: values, backgroundColor: colors.map(c => c + 'cc'), borderColor: colors, borderWidth: 1.5 }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+}
+
+function renderConvergence(algos, inst) {
+  if (charts['chart-conv']) { charts['chart-conv'].destroy(); }
+  const ctx      = document.getElementById('chart-conv').getContext('2d');
+  const opt      = KNOWN_OPTIMA[inst];
+  const datasets = algos
+    .filter(a => allData[a][inst].convergence_history && allData[a][inst].convergence_history.length > 0)
+    .map(a => ({
+      label:           a,
+      data:            allData[a][inst].convergence_history.map(v => v / opt * 100),
+      borderColor:     COLORS[a],
+      backgroundColor: 'transparent',
+      borderWidth:     2,
+      pointRadius:     0,
+      tension:         0.3,
+    }));
+  charts['chart-conv'] = new Chart(ctx, {
+    type: 'line',
+    data: { labels: datasets[0]?.data.map((_, i) => i + 1) || [], datasets },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'top' } },
+      scales: {
+        x: { title: { display: true, text: 'Iterasi / Generasi' } },
+        y: { title: { display: true, text: '% dari Optimum' } }
+      }
+    }
+  });
+}
+
+function renderRecommendation(algos, data, inst) {
+  const sorted   = algos.map((a, i) => ({ a, gap: data[i].gap })).sort((x, y) => x.gap - y.gap);
+  const best     = sorted[0];
+  const fastAlgo = algos.map((a, i) => ({ a, t: data[i].mean_time })).sort((x, y) => x.t - y.t)[0];
+  const el = document.getElementById('recommendation-text');
+  el.innerHTML = `
+    <div class="reco-row">
+      <div class="reco-item" style="border-color:${COLORS[best.a]}">
+        <div class="reco-badge" style="background:${COLORS[best.a]}">Akurasi Terbaik</div>
+        <div class="reco-algo">${best.a}</div>
+        <div class="reco-detail">Gap rata-rata ${best.gap.toFixed(2)}% dari optimum</div>
+      </div>
+      <div class="reco-item" style="border-color:${COLORS[fastAlgo.a]}">
+        <div class="reco-badge" style="background:${COLORS[fastAlgo.a]}">Tercepat</div>
+        <div class="reco-algo">${fastAlgo.a}</div>
+        <div class="reco-detail">Rata-rata ${fastAlgo.t.toFixed(2)}s per run</div>
+      </div>
+      <div class="reco-item" style="border-color:#1D9E75">
+        <div class="reco-badge" style="background:#1D9E75">Rekomendasi Sistem</div>
+        <div class="reco-algo">${best.a}</div>
+        <div class="reco-detail">Digunakan sebagai default pada halaman Optimasi Rute</div>
+      </div>
+    </div>
+  `;
+}
+
+loadData();
+</script>
+</body>
+</html>
